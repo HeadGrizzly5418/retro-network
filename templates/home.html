@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Главная - Ретро Сеть{% endblock %}
+
+{% block content %}
+<div style="padding: 1rem;">
+    <!-- Заголовок с аватаром -->
+    <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 2rem;">
+        <div class="avatar avatar-large">{{ user.username[0]|upper }}</div>
+        <div>
+            <h1 style="font-size: 1rem;">Привет, {{ user.username }}!</h1>
+            <p style="color: var(--text-secondary);">{{ user.bio or 'Добавьте информацию о себе' }}</p>
+        </div>
+    </div>
+    
+    <!-- Запросы в друзья -->
+    {% if pending_requests %}
+    <div class="card" style="margin-bottom: 1.5rem;">
+        <div class="card-header">
+            <h3>📨 Запросы в друзья ({{ pending_requests|length }})</h3>
+        </div>
+        {% for requester in pending_requests %}
+        <div class="user-card" style="cursor: default;">
+            <div class="avatar-wrapper">
+                <div class="avatar avatar-small">{{ requester.username[0]|upper }}</div>
+            </div>
+            <div class="user-info">
+                <h4>{{ requester.username }}</h4>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+                <form action="{{ url_for('accept_friendship', user_id=requester.id) }}" method="POST" style="display: inline;">
+                    <button type="submit" class="btn btn-success btn-small">✓</button>
+                </form>
+                <form action="{{ url_for('reject_friendship', user_id=requester.id) }}" method="POST" style="display: inline;">
+                    <button type="submit" class="btn btn-danger btn-small">✗</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    
+    <!-- Друзья -->
+    <div class="card">
+        <div class="card-header">
+            <h3>👥 Друзья ({{ friends|length }})</h3>
+        </div>
+        
+        {% if friends %}
+            {% for friend in friends %}
+            <a href="{{ url_for('chat', user_id=friend.id) }}" class="user-card">
+                <div class="avatar-wrapper">
+                    <div class="avatar avatar-small">{{ friend.username[0]|upper }}</div>
+                    <span class="status-indicator status-{{ friend.status if friend.status else 'offline' }}"></span>
+                </div>
+                <div class="user-info">
+                    <h4>{{ friend.username }}</h4>
+                    <p>{{ friend.bio or 'Нет описания' }}</p>
+                </div>
+                <div style="display: flex; gap: 0.5rem; align-items: center;">
+                    <i class="fas fa-comment" style="color: var(--retro-cyan);"></i>
+                </div>
+            </a>
+            {% endfor %}
+        {% else %}
+            <div style="text-align: center; padding: 2rem; color: var(--text-muted);">
+                <p style="font-size: 1.2rem;">У вас пока нет друзей</p>
+                <p style="margin-top: 0.5rem;">Найдите их через поиск!</p>
+            </div>
+        {% endif %}
+    </div>
+    
+    <!-- Быстрые действия -->
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem;">
+        <a href="{{ url_for('search') }}" class="btn btn-primary" style="text-align: center;">
+            <i class="fas fa-search"></i> Найти друзей
+        </a>
+        <a href="{{ url_for('profile') }}" class="btn" style="text-align: center;">
+            <i class="fas fa-user-edit"></i> Профиль
+        </a>
+    </div>
+</div>
+{% endblock %}

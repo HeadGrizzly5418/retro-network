@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Чаты - Ретро Сеть{% endblock %}
+
+{% block content %}
+<div style="padding: 1rem;">
+    <h1 style="font-size: 1rem; margin-bottom: 1.5rem;">💬 Чаты</h1>
+    
+    {% if chat_list %}
+        {% for item in chat_list %}
+        <a href="{{ url_for('chat', user_id=item.other_user.id) }}" class="user-card">
+            <div class="avatar-wrapper">
+                <div class="avatar avatar-small">{{ item.other_user.username[0]|upper }}</div>
+                <span class="status-indicator status-{{ item.other_user.status if item.other_user.status else 'offline' }}"></span>
+            </div>
+            <div class="user-info">
+                <h4>{{ item.other_user.username }}</h4>
+                <p style="color: var(--text-muted); font-size: 0.85rem;">
+                    {% if item.last_message %}
+                        {{ item.last_message.content[:30] }}{% if item.last_message.content|length > 30 %}...{% endif %}
+                    {% else %}
+                        Нет сообщений
+                    {% endif %}
+                </p>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem;">
+                {% if item.last_message %}
+                <span style="font-size: 0.7rem; color: var(--text-muted);">
+                    {{ item.last_message.created_at.strftime('%H:%M') }}
+                </span>
+                {% endif %}
+                {% if item.unread_count > 0 %}
+                <span class="badge" style="position: static; background: var(--retro-red); color: white; padding: 2px 6px; border-radius: 10px; font-size: 0.7rem;">
+                    {{ item.unread_count }}
+                </span>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    {% else %}
+        <div class="card" style="text-align: center;">
+            <div style="font-size: 3rem; margin-bottom: 1rem;">💬</div>
+            <h3>Нет чатов</h3>
+            <p style="color: var(--text-secondary); margin-top: 0.5rem;">
+                Начните общение с друзьями!
+            </p>
+            <a href="{{ url_for('home') }}" class="btn btn-primary" style="margin-top: 1rem;">
+                Найти друзей
+            </a>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

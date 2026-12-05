@@ -1,0 +1,995 @@
+{% extends "base.html" %}
+
+{% block title %}Чат с {{ other_user.username }} - Ретро Сеть{% endblock %}
+
+{% block main_class %}{% endblock %}
+
+{% block head %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.0/socket.io.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="chat-container">
+    <!-- Заголовок чата -->
+    <div class="chat-header">
+        <a href="{{ url_for('home') }}" class="back-btn">
+            <i class="fas fa-arrow-left"></i>
+        </a>
+        <div class="avatar-wrapper">
+            <div class="avatar avatar-small">{{ other_user.username[0]|upper }}</div>
+            <span class="status-indicator status-{{ other_user.status if other_user.status else 'offline' }}"></span>
+        </div>
+        <div class="user-info">
+            <h4 style="font-size: 0.9rem; color: var(--retro-cyan);">{{ other_user.username }}</h4>
+            <p style="font-size: 0.8rem; color: var(--text-secondary);" id="userStatus">
+                {% if other_user.status == 'online' %}В сети{% else %}Не в сети{% endif %}
+            </p>
+        </div>
+        <div class="call-buttons">
+            <button onclick="startCall('audio')" class="btn btn-small" title="Голосовой звонок">
+                <i class="fas fa-phone"></i>
+            </button>
+            <button onclick="startCall('video')" class="btn btn-primary btn-small" title="Видео звонок">
+                <i class="fas fa-video"></i>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Сообщения -->
+    <div class="chat-messages" id="chatMessages">
+        {% for message in messages %}
+        <div class="message {{ 'sent' if message.sender_id == current_user.id else 'received' }}" data-id="{{ message.id }}">
+            {% if message.is_video_message %}
+                <div class="video-message-preview" onclick="playVideoMessage('{{ message.file_url }}', this)">
+                    <video src="{{ message.file_url }}" muted></video>
+                    <div class="video-message-overlay">
+                        <i class="fas fa-play"></i>
+                    </div>
+                    <span class="video-message-duration">{{ "%02d:%02d"|format(message.audio_duration // 60, message.audio_duration % 60) }}</span>
+                </div>
+            {% elif message.is_voice_message %}
+                <div class="voice-message-player">
+                    <button class="voice-play-btn" onclick="playVoiceMessage('{{ message.file_url }}', this)">
+                        <i class="fas fa-play"></i>
+                    </button>
+                    <div class="voice-waveform">
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                    </div>
+                    <span class="voice-duration">{{ "%02d:%02d"|format(message.audio_duration // 60, message.audio_duration % 60) }}</span>
+                </div>
+            {% elif message.file_url %}
+                {% if message.file_type == 'image' %}
+                    <a href="{{ message.file_url }}" target="_blank">
+                        <img src="{{ message.file_url }}" alt="{{ message.file_name }}" style="max-width: 250px; border-radius: 8px;">
+                    </a>
+                {% elif message.file_type == 'video' %}
+                    <video src="{{ message.file_url }}" controls style="max-width: 250px; border-radius: 8px;"></video>
+                {% elif message.file_type == 'audio' %}
+                    <audio src="{{ message.file_url }}" controls style="max-width: 250px;"></audio>
+                {% else %}
+                    <a href="{{ message.file_url }}" target="_blank" class="file-link">
+                        <i class="fas fa-file"></i> {{ message.file_name }}
+                    </a>
+                {% endif %}
+            {% else %}
+                <p>{{ message.content }}</p>
+            {% endif %}
+            <span class="time">{{ message.created_at.strftime('%H:%M') }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    
+    <!-- Ввод сообщения -->
+    <div class="chat-input-container">
+        <div class="chat-input-wrapper">
+            <label for="fileInput" class="file-btn" title="Прикрепить файл">
+                <i class="fas fa-paperclip"></i>
+            </label>
+            <input type="file" id="fileInput" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip,.rar" style="display: none;">
+            <span class="emoji-trigger" id="emojiTrigger" title="Эмодзи и стикеры">😊</span>
+            <span class="video-message-btn" id="videoMessageBtn" title="Видеокружок">
+                <i class="fas fa-circle"></i>
+            </span>
+            <span class="voice-message-btn" id="voiceMessageBtn" title="Голосовое сообщение">
+                <i class="fas fa-microphone"></i>
+            </span>
+            <textarea id="messageInput" placeholder="Напишите сообщение..." rows="1"></textarea>
+            <button onclick="sendMessage()" class="chat-send-btn">
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </div>
+        <div id="filePreview" style="display: none; margin-top: 10px;">
+            <span id="fileName"></span>
+            <button onclick="cancelFile()" style="background: none; border: none; color: var(--retro-red); cursor: pointer;">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Модальное окно записи видео -->
+    <div id="recordingModal" class="recording-modal" style="display: none;">
+        <video id="previewVideo" autoplay muted playsinline></video>
+        <div class="recording-timer" id="recordingTimer">00:00</div>
+        <div class="recording-controls">
+            <button onclick="cancelRecording()" class="recording-cancel-btn" title="Отмена">
+                <i class="fas fa-times"></i>
+            </button>
+            <button onclick="stopRecording()" class="recording-stop-btn" title="Остановить">
+                <i class="fas fa-stop"></i>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Индикатор записи голоса -->
+    <div id="voiceRecordingModal" class="voice-recording-modal" style="display: none;">
+        <div class="voice-recording-indicator"></div>
+        <span class="voice-recording-timer" id="voiceRecordingTimer">00:00</span>
+        <div class="voice-recording-controls">
+            <button onclick="cancelVoiceRecording()" style="background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 1.2rem;">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Входящий звонок -->
+<div id="incomingCallOverlay" class="incoming-call-overlay" style="display: none;">
+    <div class="caller-avatar" id="callerAvatar">?</div>
+    <h2 id="callerName">Входящий звонок</h2>
+    <p class="call-type-indicator" id="callTypeIndicator">Видео звонок</p>
+    <div class="incoming-call-buttons">
+        <button onclick="rejectCall()" class="call-btn call-btn-end">
+            <i class="fas fa-phone-slash"></i>
+        </button>
+        <button onclick="acceptCall()" class="call-btn" style="border-color: var(--retro-green); color: var(--retro-green);">
+            <i class="fas fa-phone"></i>
+        </button>
+    </div>
+</div>
+
+<!-- Видеозвонок -->
+<div id="callContainer" class="call-container" style="display: none;">
+    <div class="video-container">
+        <video id="remoteVideo" class="remote-video" autoplay playsinline></video>
+        <video id="localVideo" class="local-video" autoplay playsinline muted></video>
+    </div>
+    <div class="call-controls">
+        <button onclick="toggleMute()" class="call-btn call-btn-mute" id="muteBtn">
+            <i class="fas fa-microphone"></i>
+        </button>
+        <button onclick="toggleCamera()" class="call-btn call-btn-camera" id="cameraBtn">
+            <i class="fas fa-video"></i>
+        </button>
+        <button onclick="endCall()" class="call-btn call-btn-end">
+            <i class="fas fa-phone-slash"></i>
+        </button>
+    </div>
+</div>
+
+<script>
+    const chatId = {{ chat.id }};
+    const currentUserId = {{ current_user.id }};
+    const otherUserId = {{ other_user.id }};
+    const otherUserName = '{{ other_user.username }}';
+    
+    // WebSocket подключение
+    const socket = io();
+    
+    socket.on('connect', () => {
+        console.log('Socket connected');
+    });
+    
+    // WebRTC переменные
+    let peerConnection = null;
+    let localStream = null;
+    let remoteStream = null;
+    let isMuted = false;
+    let isCameraOff = false;
+    let currentCallType = 'video';
+    let callerId = null;
+    
+    const iceServers = {
+        iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+        ]
+    };
+    
+    // --- ЧАТ ---
+    let selectedFile = null;
+    
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+        if (e.target.files[0]) {
+            selectedFile = e.target.files[0];
+            document.getElementById('fileName').textContent = selectedFile.name;
+            document.getElementById('filePreview').style.display = 'flex';
+        }
+    });
+    
+    function cancelFile() {
+        selectedFile = null;
+        document.getElementById('fileInput').value = '';
+        document.getElementById('filePreview').style.display = 'none';
+    }
+    
+    function sendMessage() {
+        const input = document.getElementById('messageInput');
+        
+        // Если выбран файл
+        if (selectedFile) {
+            sendFile(selectedFile);
+            cancelFile();
+            return;
+        }
+        
+        const content = input.value.trim();
+        if (!content) return;
+        
+        fetch('/api/send_message', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, content: content })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.id) {
+                addMessage(data);
+                input.value = '';
+                input.style.height = 'auto';
+            }
+        });
+    }
+    
+    function sendFile(file) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('chat_id', chatId);
+        
+        fetch('/api/upload_file', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.id) {
+                addMessage(data);
+            } else {
+                alert('Ошибка: ' + (data.error || 'Не удалось отправить файл'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Ошибка отправки файла');
+        });
+    }
+    
+    function addMessage(data) {
+        const messagesDiv = document.getElementById('chatMessages');
+        const messageClass = data.sender_id === currentUserId ? 'sent' : 'received';
+        
+        // Видеокружок
+        if (data.is_video_message) {
+            addVideoMessage(data);
+            return;
+        }
+        
+        // Голосовое сообщение
+        if (data.is_voice_message) {
+            addVoiceMessage(data);
+            return;
+        }
+        
+        let content = '';
+        if (data.file_url) {
+            if (data.file_type === 'image') {
+                content = `<a href="${data.file_url}" target="_blank"><img src="${data.file_url}" alt="${escapeHtml(data.file_name)}" style="max-width: 250px; border-radius: 8px;"></a>`;
+            } else if (data.file_type === 'video') {
+                content = `<video src="${data.file_url}" controls style="max-width: 250px; border-radius: 8px;"></video>`;
+            } else if (data.file_type === 'audio') {
+                content = `<audio src="${data.file_url}" controls style="max-width: 250px;"></audio>`;
+            } else {
+                content = `<a href="${data.file_url}" target="_blank" class="file-link"><i class="fas fa-file"></i> ${escapeHtml(data.file_name)}</a>`;
+            }
+        } else {
+            content = `<p>${escapeHtml(data.content)}</p>`;
+        }
+        
+        // Статус сообщения (только для отправленных)
+        let statusHtml = '';
+        if (data.sender_id === currentUserId) {
+            statusHtml = `<span class="message-status status-sent"><i class="fas fa-check"></i></span>`;
+        }
+        
+        messagesDiv.insertAdjacentHTML('beforeend', `
+            <div class="message ${messageClass}" data-id="${data.id}">
+                ${content}
+                <span class="time">${data.created_at} ${statusHtml}</span>
+            </div>
+        `);
+        scrollToBottom();
+    }
+    
+    // Обновление статуса сообщения
+    function updateMessageStatus(messageId, status) {
+        const msgDiv = document.querySelector(`.message[data-id="${messageId}"]`);
+        if (!msgDiv) return;
+        
+        const statusSpan = msgDiv.querySelector('.message-status');
+        if (!statusSpan) return;
+        
+        statusSpan.className = 'message-status';
+        
+        if (status === 'delivered') {
+            statusSpan.classList.add('status-delivered');
+            statusSpan.innerHTML = '<i class="fas fa-check-double"></i>';
+        } else if (status === 'read') {
+            statusSpan.classList.add('status-read');
+            statusSpan.innerHTML = '<i class="fas fa-check-double"></i>';
+        }
+    }
+    
+    // WebSocket события для статусов
+    socket.on('message_delivered', (data) => {
+        updateMessageStatus(data.message_id, 'delivered');
+    });
+    
+    socket.on('message_read', (data) => {
+        updateMessageStatus(data.message_id, 'read');
+    });
+    
+    // Отметить сообщения как прочитанные при открытии чата
+    fetch(`/api/messages/mark_read/${chatId}`, { method: 'POST' });
+    
+    function scrollToBottom() {
+        const messagesDiv = document.getElementById('chatMessages');
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+    
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+    
+    document.getElementById('messageInput').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+    
+    document.getElementById('messageInput').addEventListener('input', function() {
+        this.style.height = 'auto';
+        this.style.height = Math.min(this.scrollHeight, 100) + 'px';
+    });
+    
+    // --- ВИДЕОЗВОНКИ ---
+    
+    async function startCall(callType) {
+        currentCallType = callType;
+        
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({
+                video: callType === 'video',
+                audio: true
+            });
+            
+            document.getElementById('localVideo').srcObject = localStream;
+            showCallContainer();
+            
+            createPeerConnection();
+            
+            const offer = await peerConnection.createOffer();
+            await peerConnection.setLocalDescription(offer);
+            
+            socket.emit('webrtc_offer', {
+                target_user_id: otherUserId,
+                offer: offer
+            });
+            
+            socket.emit('call_user', {
+                target_user_id: otherUserId,
+                call_type: callType
+            });
+            
+        } catch (err) {
+            console.error('Error starting call:', err);
+            alert('Нет доступа к камере/микрофону');
+            hideCallContainer();
+        }
+    }
+    
+    function createPeerConnection() {
+        peerConnection = new RTCPeerConnection(iceServers);
+        
+        if (localStream) {
+            localStream.getTracks().forEach(track => {
+                peerConnection.addTrack(track, localStream);
+            });
+        }
+        
+        peerConnection.ontrack = (event) => {
+            document.getElementById('remoteVideo').srcObject = event.streams[0];
+        };
+        
+        peerConnection.onicecandidate = (event) => {
+            if (event.candidate) {
+                socket.emit('webrtc_ice_candidate', {
+                    target_user_id: callerId || otherUserId,
+                    candidate: event.candidate
+                });
+            }
+        };
+        
+        peerConnection.onconnectionstatechange = () => {
+            console.log('Connection state:', peerConnection.connectionState);
+        };
+    }
+    
+    // Socket events
+    
+    socket.on('incoming_call', async (data) => {
+        callerId = data.caller_id;
+        document.getElementById('callerAvatar').textContent = data.caller_name[0].toUpperCase();
+        document.getElementById('callerName').textContent = data.caller_name;
+        document.getElementById('callTypeIndicator').textContent = 
+            data.call_type === 'video' ? '📹 Видеозвонок' : '🎙️ Голосовой звонок';
+        document.getElementById('incomingCallOverlay').style.display = 'flex';
+    });
+    
+    socket.on('call_accepted', (data) => {
+        console.log('Call accepted by', data.accepter_name);
+    });
+    
+    socket.on('call_rejected', () => {
+        alert('Звонок отклонен');
+        endCall();
+    });
+    
+    socket.on('call_ended', () => {
+        endCall();
+    });
+    
+    socket.on('webrtc_offer', async (data) => {
+        callerId = data.sender_id;
+        
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: true
+            });
+            
+            document.getElementById('localVideo').srcObject = localStream;
+            
+            createPeerConnection();
+            
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+            
+            const answer = await peerConnection.createAnswer();
+            await peerConnection.setLocalDescription(answer);
+            
+            socket.emit('webrtc_answer', {
+                target_user_id: callerId,
+                answer: answer
+            });
+            
+        } catch (err) {
+            console.error('Error accepting call:', err);
+            rejectCall();
+        }
+    });
+    
+    socket.on('webrtc_answer', async (data) => {
+        if (peerConnection) {
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+        }
+    });
+    
+    socket.on('webrtc_ice_candidate', async (data) => {
+        if (peerConnection) {
+            await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+        }
+    });
+    
+    // Call controls
+    
+    async function acceptCall() {
+        document.getElementById('incomingCallOverlay').style.display = 'none';
+        showCallContainer();
+        
+        socket.emit('accept_call', { caller_id: callerId });
+    }
+    
+    function rejectCall() {
+        document.getElementById('incomingCallOverlay').style.display = 'none';
+        socket.emit('reject_call', { caller_id: callerId });
+    }
+    
+    function endCall() {
+        if (peerConnection) {
+            peerConnection.close();
+            peerConnection = null;
+        }
+        
+        if (localStream) {
+            localStream.getTracks().forEach(track => track.stop());
+            localStream = null;
+        }
+        
+        hideCallContainer();
+        socket.emit('end_call', { target_user_id: callerId || otherUserId });
+    }
+    
+    function toggleMute() {
+        if (localStream) {
+            const audioTrack = localStream.getAudioTracks()[0];
+            if (audioTrack) {
+                isMuted = !isMuted;
+                audioTrack.enabled = !isMuted;
+                document.getElementById('muteBtn').innerHTML = 
+                    isMuted ? '<i class="fas fa-microphone-slash"></i>' : '<i class="fas fa-microphone"></i>';
+            }
+        }
+    }
+    
+    function toggleCamera() {
+        if (localStream) {
+            const videoTrack = localStream.getVideoTracks()[0];
+            if (videoTrack) {
+                isCameraOff = !isCameraOff;
+                videoTrack.enabled = !isCameraOff;
+                document.getElementById('cameraBtn').innerHTML = 
+                    isCameraOff ? '<i class="fas fa-video-slash"></i>' : '<i class="fas fa-video"></i>';
+            }
+        }
+    }
+    
+    function showCallContainer() {
+        document.getElementById('callContainer').style.display = 'flex';
+    }
+    
+    function hideCallContainer() {
+        document.getElementById('callContainer').style.display = 'none';
+        document.getElementById('incomingCallOverlay').style.display = 'none';
+    }
+    
+    // Init
+    scrollToBottom();
+    
+    // Emoji Picker
+    const emojiPicker = new EmojiPicker({
+        input: document.getElementById('messageInput'),
+        onSelect: (item, type) => {
+            if (type === 'sticker') {
+                fetch('/api/send_message', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_id: chatId, content: item })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.id) {
+                        addMessage(data);
+                    }
+                });
+            }
+        }
+    });
+    emojiPicker.create();
+    
+    document.getElementById('emojiTrigger').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rect = e.target.getBoundingClientRect();
+        emojiPicker.toggle(
+            rect.left,
+            rect.top - 410
+        );
+    });
+    
+    // --- ВИДЕОКРУЖКИ ---
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recordingStartTime = null;
+    let recordingTimer = null;
+    let recordingStream = null;
+    
+    const videoMessageBtn = document.getElementById('videoMessageBtn');
+    const recordingModal = document.getElementById('recordingModal');
+    const previewVideo = document.getElementById('previewVideo');
+    const recordingTimerEl = document.getElementById('recordingTimer');
+    
+    // Долгое нажатие для записи
+    let pressTimer = null;
+    let isRecording = false;
+    
+    videoMessageBtn.addEventListener('mousedown', startRecording);
+    videoMessageBtn.addEventListener('mouseup', handleRecordEnd);
+    videoMessageBtn.addEventListener('mouseleave', handleRecordEnd);
+    videoMessageBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        startRecording();
+    });
+    videoMessageBtn.addEventListener('touchend', handleRecordEnd);
+    
+    async function startRecording() {
+        if (isRecording) return;
+        
+        try {
+            recordingStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'user', width: 320, height: 320 },
+                audio: true
+            });
+            
+            previewVideo.srcObject = recordingStream;
+            recordingModal.style.display = 'flex';
+            
+            recordedChunks = [];
+            mediaRecorder = new MediaRecorder(recordingStream, {
+                mimeType: 'video/webm;codecs=vp9'
+            });
+            
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                }
+            };
+            
+            mediaRecorder.start();
+            isRecording = true;
+            recordingStartTime = Date.now();
+            
+            // Таймер
+            recordingTimer = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+                const minutes = Math.floor(elapsed / 60).toString().padStart(2, '0');
+                const seconds = (elapsed % 60).toString().padStart(2, '0');
+                recordingTimerEl.textContent = `${minutes}:${seconds}`;
+                
+                // Максимум 60 секунд
+                if (elapsed >= 60) {
+                    stopRecording();
+                }
+            }, 1000);
+            
+            videoMessageBtn.classList.add('recording');
+            
+        } catch (err) {
+            console.error('Error accessing camera:', err);
+            alert('Не удалось получить доступ к камере');
+        }
+    }
+    
+    function handleRecordEnd() {
+        if (pressTimer) {
+            clearTimeout(pressTimer);
+        }
+        
+        if (isRecording) {
+            // Если меньше 1 секунды - отмена
+            const duration = (Date.now() - recordingStartTime) / 1000;
+            if (duration < 1) {
+                cancelRecording();
+            } else {
+                stopRecording();
+            }
+        }
+    }
+    
+    function stopRecording() {
+        if (!isRecording || !mediaRecorder) return;
+        
+        clearInterval(recordingTimer);
+        
+        mediaRecorder.onstop = () => {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            sendVideoMessage(blob);
+            closeRecording();
+        };
+        
+        mediaRecorder.stop();
+        isRecording = false;
+        videoMessageBtn.classList.remove('recording');
+    }
+    
+    function cancelRecording() {
+        isRecording = false;
+        videoMessageBtn.classList.remove('recording');
+        clearInterval(recordingTimer);
+        closeRecording();
+    }
+    
+    function closeRecording() {
+        if (recordingStream) {
+            recordingStream.getTracks().forEach(track => track.stop());
+            recordingStream = null;
+        }
+        recordingModal.style.display = 'none';
+        recordingTimerEl.textContent = '00:00';
+        recordedChunks = [];
+    }
+    
+    async function sendVideoMessage(blob) {
+        const formData = new FormData();
+        formData.append('file', blob, 'video_message.webm');
+        formData.append('chat_id', chatId);
+        formData.append('is_video_message', 'true');
+        formData.append('duration', Math.floor((Date.now() - recordingStartTime) / 1000));
+        
+        fetch('/api/upload_file', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.id) {
+                addMessage(data);
+            } else {
+                alert('Ошибка: ' + (data.error || 'Не удалось отправить'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Ошибка отправки видео');
+        });
+    }
+    
+    // Добавление видеокружка в сообщения
+    function addVideoMessage(data) {
+        const messagesDiv = document.getElementById('chatMessages');
+        const messageClass = data.sender_id === currentUserId ? 'sent' : 'received';
+        
+        const duration = data.video_duration || 0;
+        const minutes = Math.floor(duration / 60).toString().padStart(2, '0');
+        const seconds = (duration % 60).toString().padStart(2, '0');
+        
+        const messageHtml = `
+            <div class="message ${messageClass}" data-id="${data.id}">
+                <div class="video-message-preview" onclick="playVideoMessage('${data.file_url}', this)">
+                    <video src="${data.file_url}" muted></video>
+                    <div class="video-message-overlay">
+                        <i class="fas fa-play"></i>
+                    </div>
+                    <span class="video-message-duration">${minutes}:${seconds}</span>
+                </div>
+                <span class="time">${data.created_at}</span>
+            </div>
+        `;
+        
+        messagesDiv.insertAdjacentHTML('beforeend', messageHtml);
+        scrollToBottom();
+    }
+    
+    // Воспроизведение видеокружка
+    window.playVideoMessage = function(url, element) {
+        const video = element.querySelector('video');
+        const overlay = element.querySelector('.video-message-overlay');
+        
+        if (video.paused) {
+            video.muted = false;
+            video.play();
+            overlay.innerHTML = '<i class="fas fa-pause"></i>';
+            
+            video.onended = () => {
+                video.muted = true;
+                video.currentTime = 0;
+                overlay.innerHTML = '<i class="fas fa-play"></i>';
+            };
+        } else {
+            video.pause();
+            overlay.innerHTML = '<i class="fas fa-play"></i>';
+        }
+    };
+    
+    // --- ГОЛОСОВЫЕ СООБЩЕНИЯ ---
+    let voiceRecorder = null;
+    let voiceChunks = [];
+    let voiceRecordingStartTime = null;
+    let voiceRecordingTimer = null;
+    let voiceStream = null;
+    let isVoiceRecording = false;
+    
+    const voiceMessageBtn = document.getElementById('voiceMessageBtn');
+    const voiceRecordingModal = document.getElementById('voiceRecordingModal');
+    const voiceRecordingTimerEl = document.getElementById('voiceRecordingTimer');
+    
+    // Долгое нажатие для записи
+    voiceMessageBtn.addEventListener('mousedown', startVoiceRecording);
+    voiceMessageBtn.addEventListener('mouseup', handleVoiceRecordEnd);
+    voiceMessageBtn.addEventListener('mouseleave', handleVoiceRecordEnd);
+    voiceMessageBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        startVoiceRecording();
+    });
+    voiceMessageBtn.addEventListener('touchend', handleVoiceRecordEnd);
+    
+    async function startVoiceRecording() {
+        if (isVoiceRecording) return;
+        
+        try {
+            voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            
+            voiceChunks = [];
+            voiceRecorder = new MediaRecorder(voiceStream, {
+                mimeType: 'audio/webm;codecs=opus'
+            });
+            
+            voiceRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) {
+                    voiceChunks.push(e.data);
+                }
+            };
+            
+            voiceRecorder.start();
+            isVoiceRecording = true;
+            voiceRecordingStartTime = Date.now();
+            
+            voiceRecordingModal.style.display = 'flex';
+            voiceMessageBtn.classList.add('recording');
+            
+            // Таймер
+            voiceRecordingTimer = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - voiceRecordingStartTime) / 1000);
+                const minutes = Math.floor(elapsed / 60).toString().padStart(2, '0');
+                const seconds = (elapsed % 60).toString().padStart(2, '0');
+                voiceRecordingTimerEl.textContent = `${minutes}:${seconds}`;
+                
+                // Максимум 5 минут
+                if (elapsed >= 300) {
+                    stopVoiceRecording();
+                }
+            }, 1000);
+            
+        } catch (err) {
+            console.error('Error accessing microphone:', err);
+            alert('Не удалось получить доступ к микрофону');
+        }
+    }
+    
+    function handleVoiceRecordEnd() {
+        if (isVoiceRecording) {
+            const duration = (Date.now() - voiceRecordingStartTime) / 1000;
+            if (duration < 1) {
+                cancelVoiceRecording();
+            } else {
+                stopVoiceRecording();
+            }
+        }
+    }
+    
+    function stopVoiceRecording() {
+        if (!isVoiceRecording || !voiceRecorder) return;
+        
+        clearInterval(voiceRecordingTimer);
+        
+        voiceRecorder.onstop = () => {
+            const blob = new Blob(voiceChunks, { type: 'audio/webm' });
+            sendVoiceMessage(blob);
+            closeVoiceRecording();
+        };
+        
+        voiceRecorder.stop();
+        isVoiceRecording = false;
+        voiceMessageBtn.classList.remove('recording');
+    }
+    
+    function cancelVoiceRecording() {
+        isVoiceRecording = false;
+        voiceMessageBtn.classList.remove('recording');
+        clearInterval(voiceRecordingTimer);
+        closeVoiceRecording();
+    }
+    
+    window.cancelVoiceRecording = cancelVoiceRecording;
+    
+    function closeVoiceRecording() {
+        if (voiceStream) {
+            voiceStream.getTracks().forEach(track => track.stop());
+            voiceStream = null;
+        }
+        voiceRecordingModal.style.display = 'none';
+        voiceRecordingTimerEl.textContent = '00:00';
+        voiceChunks = [];
+    }
+    
+    async function sendVoiceMessage(blob) {
+        const formData = new FormData();
+        formData.append('file', blob, 'voice_message.webm');
+        formData.append('chat_id', chatId);
+        formData.append('is_voice_message', 'true');
+        formData.append('duration', Math.floor((Date.now() - voiceRecordingStartTime) / 1000));
+        
+        fetch('/api/upload_file', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.id) {
+                addMessage(data);
+            } else {
+                alert('Ошибка: ' + (data.error || 'Не удалось отправить'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Ошибка отправки голосового сообщения');
+        });
+    }
+    
+    // Добавление голосового сообщения
+    function addVoiceMessage(data) {
+        const messagesDiv = document.getElementById('chatMessages');
+        const messageClass = data.sender_id === currentUserId ? 'sent' : 'received';
+        
+        const duration = data.audio_duration || 0;
+        const minutes = Math.floor(duration / 60).toString().padStart(2, '0');
+        const seconds = (duration % 60).toString().padStart(2, '0');
+        
+        const messageHtml = `
+            <div class="message ${messageClass}" data-id="${data.id}">
+                <div class="voice-message-player">
+                    <button class="voice-play-btn" onclick="playVoiceMessage('${data.file_url}', this)">
+                        <i class="fas fa-play"></i>
+                    </button>
+                    <div class="voice-waveform">
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                        <div class="voice-bar"></div>
+                    </div>
+                    <span class="voice-duration">${minutes}:${seconds}</span>
+                </div>
+                <span class="time">${data.created_at}</span>
+            </div>
+        `;
+        
+        messagesDiv.insertAdjacentHTML('beforeend', messageHtml);
+        scrollToBottom();
+    }
+    
+    // Воспроизведение голосового сообщения
+    window.playVoiceMessage = function(url, button) {
+        const icon = button.querySelector('i');
+        const player = button.closest('.voice-message-player');
+        let audio = player.querySelector('audio');
+        
+        if (!audio) {
+            audio = document.createElement('audio');
+            audio.src = url;
+            player.appendChild(audio);
+            
+            audio.onended = () => {
+                icon.className = 'fas fa-play';
+                audio.currentTime = 0;
+            };
+        }
+        
+        if (audio.paused) {
+            // Остановить все другие аудио
+            document.querySelectorAll('.voice-message-player audio').forEach(a => {
+                if (a !== audio) {
+                    a.pause();
+                    a.currentTime = 0;
+                    const btn = a.closest('.voice-message-player').querySelector('.voice-play-btn i');
+                    if (btn) btn.className = 'fas fa-play';
+                }
+            });
+            
+            audio.play();
+            icon.className = 'fas fa-pause';
+        } else {
+            audio.pause();
+            icon.className = 'fas fa-play';
+        }
+    };
+</script>
+{% endblock %}

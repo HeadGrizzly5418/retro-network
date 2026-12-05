@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0a0a1a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    
+    <!-- PWA манифест -->
+    <link rel="manifest" href="{{ url_for('manifest') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/icon-192.png') }}">
+    
+    <title>{% block title %}Ретро Сеть{% endblock %}</title>
+    
+    <!-- Ретро CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/retro.css') }}">
+    
+    <!-- Иконки Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <!-- Флеш сообщения -->
+    <div class="flash-messages">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }}">
+                        {{ message|safe }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+    </div>
+    
+    <!-- Основной контент -->
+    <main class="{% block main_class %}mobile-container{% endblock %}">
+        {% block content %}{% endblock %}
+    </main>
+    
+    <!-- Мобильная навигация -->
+    {% if current_user.is_authenticated %}
+    <nav class="mobile-nav">
+        <a href="{{ url_for('home') }}" class="nav-item {% if request.endpoint == 'home' %}active{% endif %}">
+            <i class="fas fa-home"></i>
+            <span>Главная</span>
+        </a>
+        <a href="{{ url_for('search') }}" class="nav-item {% if request.endpoint == 'search' %}active{% endif %}">
+            <i class="fas fa-search"></i>
+            <span>Поиск</span>
+        </a>
+        <a href="{{ url_for('chats_list') }}" class="nav-item {% if request.endpoint == 'chats_list' %}active{% endif %}">
+            <i class="fas fa-comments"></i>
+            <span>Чаты</span>
+            <span class="badge" style="display: none;">0</span>
+        </a>
+        <a href="{{ url_for('profile') }}" class="nav-item {% if request.endpoint == 'profile' %}active{% endif %}">
+            <i class="fas fa-user"></i>
+            <span>Профиль</span>
+        </a>
+    </nav>
+    {% endif %}
+    
+    <!-- Socket.IO -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.0/socket.io.min.js"></script>
+    
+    <!-- Emoji Picker -->
+    <script src="{{ url_for('static', filename='js/emoji-picker.js') }}"></script>
+    
+    <!-- Основной JavaScript -->
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    
+    {% block scripts %}{% endblock %}
+    
+    <!-- PWA Service Worker - ОТКЛЮЧЕНО -->
+    <!--
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('{{ url_for("service_worker") }}')
+                    .then(registration => {
+                        console.log('SW registered: ', registration);
+                    })
+                    .catch(registrationError => {
+                        console.log('SW registration failed: ', registrationError);
+                    });
+            });
+        }
+    </script>
+    -->
+</body>
+</html>

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Поиск - Ретро Сеть{% endblock %}
+
+{% block content %}
+<div style="padding: 1rem;">
+    <h1 style="font-size: 1rem; margin-bottom: 1.5rem;">🔍 Поиск друзей</h1>
+    
+    <!-- Форма поиска -->
+    <form method="GET" action="{{ url_for('search') }}" style="margin-bottom: 2rem;">
+        <div style="display: flex; gap: 0.5rem;">
+            <input type="text" name="q" value="{{ query }}" class="form-control" placeholder="Введите имя пользователя..." style="flex: 1;">
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-search"></i>
+            </button>
+        </div>
+    </form>
+    
+    <!-- Результаты поиска -->
+    {% if query %}
+        <h3 style="margin-bottom: 1rem;">Результаты поиска</h3>
+        
+        {% if users %}
+            {% for user in users %}
+            <div class="user-card">
+                <div class="avatar-wrapper">
+                    <div class="avatar avatar-small">{{ user.username[0]|upper }}</div>
+                </div>
+                <div class="user-info">
+                    <h4>{{ user.username }}</h4>
+                    <p>{{ user.bio or 'Нет описания' }}</p>
+                </div>
+                <form action="{{ url_for('add_friend', username=user.username) }}" method="POST" style="display: inline;">
+                    <button type="submit" class="btn btn-success btn-small">
+                        <i class="fas fa-user-plus"></i>
+                    </button>
+                </form>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div style="text-align: center; padding: 2rem; color: var(--text-muted);">
+                <p style="font-size: 1.2rem;">Пользователи не найдены</p>
+                <p style="margin-top: 0.5rem;">Попробуйте другой запрос</p>
+            </div>
+        {% endif %}
+    {% else %}
+        <div style="text-align: center; padding: 2rem; color: var(--text-muted);">
+            <p style="font-size: 1.2rem;">Начните искать друзей!</p>
+            <p style="margin-top: 0.5rem;">Введите имя пользователя выше</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

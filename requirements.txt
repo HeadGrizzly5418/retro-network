@@ -1,0 +1,8 @@
+flask
+flask-sqlalchemy
+flask-wtf
+flask-login
+flask-socketio
+werkzeug
+email_validator
+eventlet

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Ретро Сеть - Добро пожаловать!{% endblock %}
+
+{% block main_class %}auth-page{% endblock %}
+
+{% block content %}
+<div class="auth-logo">🎮 РЕТРО СЕТЬ</div>
+<p class="auth-subtitle">Соцсеть для настоящих друзей</p>
+
+<div class="auth-box">
+    <h2 style="text-align: center; margin-bottom: 1.5rem;">Добро пожаловать!</h2>
+    
+    <div style="text-align: center; margin-bottom: 2rem;">
+        <p style="color: var(--text-secondary);">
+            💬 Личные чаты<br>
+            📹 Видео звонки<br>
+            🎙️ Голосовые чаты<br>
+            📱 Оптимизация под телефон
+        </p>
+    </div>
+    
+    <a href="{{ url_for('login') }}" class="btn btn-primary" style="width: 100%; text-align: center; display: block; margin-bottom: 1rem;">
+        Войти
+    </a>
+    
+    <a href="{{ url_for('register') }}" class="btn" style="width: 100%; text-align: center; display: block;">
+        Регистрация
+    </a>
+</div>
+
+<div style="text-align: center; margin-top: 2rem; color: var(--text-muted); font-size: 0.9rem;">
+    <p>Создано с 💜 в ретро стиле</p>
+</div>
+{% endblock %}
